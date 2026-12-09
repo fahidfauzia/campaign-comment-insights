@@ -20,7 +20,7 @@ def classify_batch(comments, prompt, api_key):
         headers={"Content-Type": "application/json", "x-goog-api-key": api_key},
         method="POST",
     )
-    with urlopen(request, timeout=30) as response:
+    with urlopen(request, timeout=120) as response:
         result = json.load(response)
 
     candidates = result.get("candidates", [])
@@ -52,3 +52,4 @@ if __name__ == "__main__":
     except (URLError, TimeoutError) as error:
         raise SystemExit(f"Gemini connection failed: {error}") from None
     print(json.dumps(labels, indent=2, ensure_ascii=True))
+

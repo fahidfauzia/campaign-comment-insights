@@ -7,7 +7,10 @@ import sqlite3
 from pathlib import Path
 from ingestion import load_campaigns_and_posts, load_comments
 
-DATABASE_PATH = Path(__file__).with_name("campaign_insights.db")
+from classify_comments import classify_pending
+from fda_enrichment import ensure_openfda
+from project_config import DATABASE_PATH
+from report import generate_reports
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS products (
@@ -97,10 +100,14 @@ def main():
 
         count = connection.execute("SELECT COUNT(*) FROM products").fetchone()[0]
         print(f"Products in database: {count}")
+        classify_pending(connection)
+        ensure_openfda(connection)
+        generate_reports(connection)
     finally:
         connection.close()
 
 
 if __name__ == "__main__":
     main()
+
 

@@ -1,12 +1,12 @@
 ﻿import json
 import re
 import sqlite3
-from pathlib import Path
+from project_config import DATABASE_PATH
 from urllib.parse import urlencode
 from urllib.request import urlopen
 
 API_URL = "https://api.fda.gov/drug/event.json"
-DATABASE_PATH = Path(__file__).with_name("campaign_insights.db")
+
 INGREDIENT_FIELD = "patient.drug.openfda.substance_name.exact"
 REACTION_FIELD = "patient.reaction.reactionmeddrapt.exact"
 
@@ -63,7 +63,44 @@ def refresh_openfda(connection):
             """,
             results,
         )
+        record_openfda_source(connection, products)
     print(f"openFDA terms saved: {len(results)}")
+
+
+def record_openfda_source(connection, products):
+    connection.execute(
+        """
+        CREATE TABLE IF NOT EXISTS openfda_product_sources (
+            product_id TEXT PRIMARY KEY NOT NULL REFERENCES products(product_id),
+            active_ingredient TEXT NOT NULL
+        )
+        """
+    )
+    connection.execute("DELETE FROM openfda_product_sources")
+    connection.executemany(
+        "INSERT INTO openfda_product_sources (product_id, active_ingredient) VALUES (?, ?)",
+        products,
+    )
+
+
+def ensure_openfda(connection):
+    tables = {
+        row[0] for row in connection.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'table' "
+            "AND name IN ('openfda_reactions', 'openfda_product_sources')"
+        )
+    }
+    if len(tables) == 2:
+        products = connection.execute(
+            "SELECT product_id, active_ingredient FROM products ORDER BY product_id"
+        ).fetchall()
+        saved_products = connection.execute(
+            "SELECT product_id, active_ingredient FROM openfda_product_sources ORDER BY product_id"
+        ).fetchall()
+        if products == saved_products:
+            print("openFDA terms are up to date.")
+            return
+    refresh_openfda(connection)
 
 
 if __name__ == "__main__":
@@ -73,3 +110,4 @@ if __name__ == "__main__":
         refresh_openfda(connection)
     finally:
         connection.close()
+
