@@ -1,6 +1,6 @@
-import csv
+﻿import csv
 import re
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 
 CAMPAIGN_COLUMNS = (
     "campaign_id", "product_id", "campaign_name", "start_date",
@@ -68,3 +68,59 @@ def post_rows(folder):
 def load_campaigns_and_posts(connection, folder):
     upsert_rows(connection, "campaigns", CAMPAIGN_COLUMNS, campaign_rows(folder))
     upsert_rows(connection, "posts", POST_COLUMNS, post_rows(folder))
+
+
+def clean_timestamp(value):
+    if not value:
+        return None
+    if value.isdecimal():
+        return datetime.fromtimestamp(int(value), tz=timezone.utc).isoformat()
+    if "/" in value:
+        return datetime.strptime(value, "%m/%d/%Y %I:%M %p").isoformat()
+    if "." in value.split(" ")[0] and " " in value:
+        return datetime.strptime(value, "%d.%m.%Y %H:%M").isoformat()
+    return datetime.fromisoformat(value).isoformat()
+
+
+def comment_rows(connection, folder):
+    post_ids = {row[0] for row in connection.execute("SELECT post_id FROM posts")}
+    for row in read_rows(folder / "comments.csv"):
+        source_post_id = row["post_id"] or None
+        row["source_post_id"] = source_post_id
+        row["post_id"] = source_post_id if source_post_id in post_ids else None
+        row["created_at"] = clean_timestamp(row["created_at"])
+        row["edited_at"] = clean_timestamp(row["edited_at"])
+        row["likes"] = clean_number(row["likes"], int)
+        yield row
+
+
+def load_comments(connection, folder):
+    connection.executemany(
+        """
+        INSERT INTO comments (
+            comment_id, source_post_id, post_id, author_handle,
+            created_at, edited_at, comment_text, likes
+        ) VALUES (
+            :comment_id, :source_post_id, :post_id, :author_handle,
+            :created_at, :edited_at, :comment_text, :likes
+        )
+        ON CONFLICT(comment_id) DO UPDATE SET
+            source_post_id = excluded.source_post_id,
+            post_id = excluded.post_id,
+            author_handle = excluded.author_handle,
+            created_at = excluded.created_at,
+            edited_at = excluded.edited_at,
+            comment_text = excluded.comment_text,
+            likes = excluded.likes
+        WHERE comments.edited_at IS NULL
+           OR excluded.edited_at >= comments.edited_at
+        """,
+        comment_rows(connection, folder),
+    )
+    connection.execute(
+        """
+        UPDATE comments SET post_id = source_post_id
+        WHERE post_id IS NULL
+          AND source_post_id IN (SELECT post_id FROM posts)
+        """
+    )
