@@ -1,10 +1,11 @@
-
+﻿
 import argparse
 import csv
 
 
 import sqlite3
 from pathlib import Path
+from ingestion import load_campaigns_and_posts
 
 DATABASE_PATH = Path(__file__).with_name("campaign_insights.db")
 
@@ -91,6 +92,7 @@ def main():
         connection.executescript(SCHEMA)
         with connection:
             load_products(connection, args.delivery_folder)
+            load_campaigns_and_posts(connection, args.delivery_folder)
 
         count = connection.execute("SELECT COUNT(*) FROM products").fetchone()[0]
         print(f"Products in database: {count}")
